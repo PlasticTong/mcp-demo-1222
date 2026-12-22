@@ -71,6 +71,9 @@ MIDDLEWARE += ()  # noqa
 # 默认数据库AUTO字段类型
 DEFAULT_AUTO_FIELD = "django.db.models.AutoField"
 
+# 多租户蓝鲸网关 API 访问地址模板（由 PaaS 平台通过环境变量注入）
+BK_API_URL_TMPL = os.getenv("BK_API_URL_TMPL", "").rstrip("/")
+
 # 所有环境的日志级别可以在这里配置
 # LOG_LEVEL = 'INFO'
 
