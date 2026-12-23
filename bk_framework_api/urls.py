@@ -29,6 +29,7 @@ schema_view = get_schema_view(
 router = routers.SimpleRouter()
 router.register(r"", views.HealthzViewSet, basename="healthz")
 router.register(r"user", views.UserViewSet, basename="user")
+router.register(r"cmdb", views.CMDBViewSet, basename="cmdb")
 
 urlpatterns = [
     re_path(

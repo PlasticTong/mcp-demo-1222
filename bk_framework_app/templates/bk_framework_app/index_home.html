@@ -3,6 +3,60 @@
 {% block head %}
 	<title>{%trans "蓝鲸开发框架" %}</title>
 	{{ block.super }}
+	<style>
+		.cmdb-section {
+			background: #f5f7fa;
+			padding: 32px 0 48px;
+		}
+		.cmdb-card {
+			background: #fff;
+			border: 1px solid #dcdee5;
+			border-radius: 4px;
+			padding: 20px 24px;
+			box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+		}
+		.cmdb-header {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			margin-bottom: 16px;
+			border-bottom: 1px solid #eef0f5;
+			padding-bottom: 12px;
+		}
+		.cmdb-header h3 {
+			margin: 0;
+			font-size: 16px;
+			font-weight: 600;
+			color: #313238;
+		}
+		.cmdb-meta {
+			font-size: 12px;
+			color: #63656e;
+			margin-top: 4px;
+		}
+		.cmdb-toolbar {
+			display: flex;
+			align-items: center;
+			gap: 10px;
+		}
+		.cmdb-toolbar input {
+			width: 240px;
+		}
+		#cmdb-error {
+			display: none;
+			margin-bottom: 14px;
+		}
+		.cmdb-table th {
+			background: #fafbfd;
+			color: #313238;
+			font-weight: 600;
+		}
+		.cmdb-empty {
+			text-align: center;
+			color: #979ba5;
+			padding: 28px 0 !important;
+		}
+	</style>
 {% endblock %}
 
 {% block content %}
@@ -26,5 +80,132 @@
 			</div>
 		</div>
     </div>
+
+    <div class="cmdb-section">
+        <div class="container">
+            <div class="cmdb-card">
+                <div class="cmdb-header">
+                    <div>
+                        <h3>CMDB 业务列表（多租户网关实时查询）</h3>
+                        <div class="cmdb-meta" id="cmdb-meta">
+                            接口：<code>bk-cmdb / open_search_business</code>（<code>prod</code>） · 状态：加载中...
+                        </div>
+                    </div>
+                    <div class="cmdb-toolbar">
+                        <input type="text" id="cmdb-filter" class="form-control input-sm" placeholder="按业务 ID 或名称筛选">
+                        <button type="button" id="cmdb-refresh" class="btn btn-primary btn-sm">刷新数据</button>
+                    </div>
+                </div>
+
+                <div id="cmdb-error" class="alert alert-danger" role="alert"></div>
+
+                <table class="table table-bordered table-hover cmdb-table">
+                    <thead>
+                        <tr>
+                            <th style="width: 110px;">业务 ID</th>
+                            <th>业务名称</th>
+                            <th style="width: 240px;">运维人员</th>
+                            <th style="width: 160px;">时区</th>
+                            <th style="width: 200px;">创建时间</th>
+                        </tr>
+                    </thead>
+                    <tbody id="cmdb-tbody">
+                        <tr>
+                            <td colspan="5" class="cmdb-empty">正在从 CMDB 网关加载业务列表...</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+{% endblock %}
+
+{% block extra_block %}
+<script>
+    (function () {
+        var cachedBusinesses = [];
+        var lastTenantId = "";
+        var totalCount = 0;
+
+        function renderRows(list) {
+            var $tbody = $('#cmdb-tbody');
+            $tbody.empty();
+            if (!list.length) {
+                $tbody.append($('<tr>').append($('<td colspan="5" class="cmdb-empty">').text('暂无匹配的 CMDB 业务数据')));
+                return;
+            }
+            $.each(list, function (_, biz) {
+                var $tr = $('<tr>');
+                $tr.append($('<td>').text(biz.bk_biz_id != null ? biz.bk_biz_id : '-'));
+                $tr.append($('<td>').text(biz.bk_biz_name || '-'));
+                $tr.append($('<td>').text(biz.bk_biz_maintainer || '-'));
+                $tr.append($('<td>').text(biz.time_zone || '-'));
+                $tr.append($('<td>').text(biz.create_time || '-'));
+                $tbody.append($tr);
+            });
+        }
+
+        function applyFilter() {
+            var kw = $.trim($('#cmdb-filter').val() || '').toLowerCase();
+            if (!kw) {
+                renderRows(cachedBusinesses);
+                return;
+            }
+            var filtered = $.grep(cachedBusinesses, function (biz) {
+                var idStr = String(biz.bk_biz_id != null ? biz.bk_biz_id : '').toLowerCase();
+                var nameStr = String(biz.bk_biz_name || '').toLowerCase();
+                return idStr.indexOf(kw) !== -1 || nameStr.indexOf(kw) !== -1;
+            });
+            renderRows(filtered);
+        }
+
+        function loadBusinesses() {
+            var $btn = $('#cmdb-refresh');
+            var $err = $('#cmdb-error');
+            $btn.prop('disabled', true).text('加载中...');
+            $err.hide().text('');
+            $('#cmdb-meta').text('接口：bk-cmdb / open_search_business（prod） · 正在查询...');
+
+            $.ajax({
+                url: site_url + 'api/cmdb/businesses/',
+                method: 'GET',
+                data: { start: 0, limit: 50 },
+                success: function (res) {
+                    if (!res || !res.result) {
+                        var msg = (res && res.message) ? res.message : 'CMDB 接口返回异常';
+                        $err.text(msg).show();
+                        renderRows([]);
+                        $('#cmdb-meta').text('接口：bk-cmdb / open_search_business（prod） · 查询失败');
+                        return;
+                    }
+                    lastTenantId = res.tenant_id || '';
+                    totalCount = (res.data && res.data.count) || 0;
+                    cachedBusinesses = (res.data && res.data.info) || [];
+                    $('#cmdb-meta').text(
+                        '接口：bk-cmdb / open_search_business（prod） · 租户：' + (lastTenantId || '-') +
+                        ' · 共 ' + totalCount + ' 条业务（当前展示 ' + cachedBusinesses.length + ' 条）'
+                    );
+                    applyFilter();
+                },
+                error: function (xhr) {
+                    var msg = '请求失败（HTTP ' + xhr.status + '）';
+                    if (xhr.responseJSON && xhr.responseJSON.message) {
+                        msg = xhr.responseJSON.message;
+                    }
+                    $err.text(msg).show();
+                    renderRows([]);
+                    $('#cmdb-meta').text('接口：bk-cmdb / open_search_business（prod） · 请求失败');
+                },
+                complete: function () {
+                    $btn.prop('disabled', false).text('刷新数据');
+                }
+            });
+        }
+
+        $('#cmdb-refresh').on('click', loadBusinesses);
+        $('#cmdb-filter').on('input', applyFilter);
+        loadBusinesses();
+    })();
+</script>
 {% endblock %}
 
